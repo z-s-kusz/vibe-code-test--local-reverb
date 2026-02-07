@@ -13,11 +13,9 @@ const cachedListings = cache.get('guitar-center-listings');
 if (cachedListings) {
   listings = cachedListings;
   cacheHit = true;
-  console.log('[INDEX] Serving from cache');
 } else {
   // Cache miss - scrape fresh data
   try {
-    console.log('[INDEX] Cache miss, starting scrape...');
     listings = await scrapeGuitarCenter();
     cache.set('guitar-center-listings', listings);
   } catch (err) {

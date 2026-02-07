@@ -2,44 +2,22 @@
 
 ## System Requirements
 
-This application uses Playwright with Chromium to scrape dynamically-rendered JavaScript content. Chromium requires certain system libraries to be installed.
+This application uses Cheerio and Axios to parse Guitar Center's server-rendered HTML.
 
-### Installing Playwright System Dependencies
-
-On Ubuntu/Debian:
-```bash
-sudo npx playwright install-deps chromium
-```
-
-Or manually install required libraries:
-```bash
-sudo apt-get update
-sudo apt-get install -y \
-    libnss3 \
-    libnspr4 \
-    libatk1.0-0 \
-    libatk-bridge2.0-0 \
-    libcups2 \
-    libdrm2 \
-    libxkbcommon0 \
-    libxcomposite1 \
-    libxdamage1 \
-    libxfixes3 \
-    libxrandr2 \
-    libgbm1 \
-    libpango-1.0-0 \
-    libcairo2 \
-    libasound2
-```
+### Requirements
+- Node.js 18+
+- npm or yarn
+- Internet connection
 
 ## Running the Application
 
 ### Development Mode
 ```bash
+npm install
 npm run dev
 ```
 
-Visit `http://localhost:4321` - The first load will take 15-30 seconds as it scrapes data.
+Visit `http://localhost:4321`
 
 ### Production Build
 ```bash
@@ -49,9 +27,9 @@ node ./dist/server/entry.mjs
 
 ## How It Works
 
-1. **First Request:** Server launches headless Chromium, navigates to Guitar Center's used gear page, waits for dynamic content to load, scrapes 100 listings, caches results for 5 minutes.
+1. **First Request:** Server makes HTTP request to Guitar Center, parses HTML with Cheerio, extracts JSON data from `__NEXT_DATA__` script tag (Algolia search results), caches for 5 minutes.
 
-2. **Subsequent Requests (within 5 min):** Instant response from cache.
+2. **Subsequent Requests (within 5 min):** Response served from in-memory cache.
 
 3. **After Cache Expires:** Next request triggers fresh scrape.
 
@@ -65,8 +43,8 @@ node ./dist/server/entry.mjs
 
 ## Troubleshooting
 
-### "libnspr4.so: cannot open shared object file"
-This means Playwright system dependencies are missing. Run the installation command above.
+### "No Guitar Center data found"
+Guitar Center changed their page structure. The `__NEXT_DATA__` script tag or its internal structure has changed. You'll need to inspect the page source and update the scraper.
 
 ### "Circuit breaker active"
 Too many scrape failures occurred. Wait 5 minutes for automatic reset.
@@ -76,14 +54,15 @@ Multiple requests within 10 seconds. Use the cached data or wait.
 
 ### No listings appear
 Check the server console logs for errors. Common issues:
-- Guitar Center changed their HTML structure (selectors need updating)
-- Anti-bot detection triggered (try again later)
+- Guitar Center changed their `__NEXT_DATA__` structure
 - Network/timeout issues
+- Guitar Center blocking the request (unlikely with standard HTTP requests)
 
 ## Architecture
 
 - **SSR Mode:** Server-side rendering with `@astrojs/node` adapter
-- **Scraper:** `playwright-chromium` for rendering JavaScript-heavy pages
+- **Scraper:** `cheerio` + `axios` for parsing HTML and extracting JSON data
+- **Data Source:** Extracts pre-rendered data from Next.js `__NEXT_DATA__` (Algolia results)
 - **Cache:** In-memory with 5-minute TTL
 - **Components:** Astro components for card layout and grid
 

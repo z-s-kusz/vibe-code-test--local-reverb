@@ -4,39 +4,30 @@ A server-side rendered Astro application that scrapes and displays used musical 
 
 ![Astro 5.17.1](https://img.shields.io/badge/Astro-5.17.1-FF5D01?style=flat&logo=astro)
 ![Node.js SSR](https://img.shields.io/badge/SSR-Node.js-339933?style=flat&logo=node.js)
-![Playwright](https://img.shields.io/badge/Scraper-Playwright-45ba4b?style=flat&logo=playwright)
+![Cheerio](https://img.shields.io/badge/Scraper-Cheerio-F5A724?style=flat)
 
-## ✨ Features
+## Features
 
-- 🎸 **Real-time Scraping** - Fetches up to 100 used gear listings on each page load
-- ⚡ **Smart Caching** - In-memory cache with 5-minute TTL for fast repeat visits
+- 🎸 **Data Extraction** - Parses product listings from Guitar Center's used gear page
+- ⚡ **Caching** - In-memory cache with 5-minute TTL
 - 🛡️ **Rate Limiting** - Circuit breaker pattern prevents excessive scraping
 - 🎨 **Responsive Design** - Mobile-friendly grid layout
-- 🔄 **SSR Architecture** - Server-side rendering for SEO and performance
+- 🔄 **SSR Architecture** - Server-side rendering
+- 📦 **No System Dependencies** - Uses Cheerio for HTML parsing
 
-## 📦 Quick Start
+## Quick Start
 
 ### 1. Install Dependencies
 ```bash
 npm install
 ```
 
-### 2. Install Playwright System Dependencies
-**Important:** Chromium requires system libraries. On Ubuntu/Debian:
-```bash
-sudo npx playwright install-deps chromium
-```
-
-For other systems or manual installation, see [SETUP.md](./SETUP.md).
-
-### 3. Run Development Server
+### 2. Run Development Server
 ```bash
 npm run dev
 ```
 
 Visit `http://localhost:4321`
-
-⏱️ **First load takes 15-30 seconds** while scraping. Subsequent loads within 5 minutes are instant (cached).
 
 ## 🏗️ Production Build
 
@@ -49,7 +40,8 @@ node ./dist/server/entry.mjs
 
 - **Framework:** [Astro 5.17.1](https://astro.build) (SSR mode)
 - **Adapter:** [@astrojs/node](https://docs.astro.build/en/guides/integrations-guide/node/)
-- **Scraper:** [playwright-chromium](https://playwright.dev/)
+- **Scraper:** [Cheerio](https://cheerio.js.org/) + [Axios](https://axios-http.com/)
+- **Parser:** Extracts data from Next.js `__NEXT_DATA__` (Algolia search results)
 - **Runtime:** Node.js
 
 ## 📁 Project Structure
@@ -95,49 +87,36 @@ Edit `src/lib/cache/cacheManager.ts` to adjust:
 
 - `TTL` - Cache time-to-live (default: 5 minutes)
 
-## 🛠️ Troubleshooting
-
-See [SETUP.md](./SETUP.md) for detailed troubleshooting guide.
+## Troubleshooting
 
 **Common Issues:**
 
-- **Missing system libraries:** Run `sudo npx playwright install-deps chromium`
-- **"Circuit breaker active":** Wait 5 minutes for automatic reset
-- **No listings:** Check console logs - Guitar Center may have changed their HTML
+- **"Circuit breaker active":** Wait 5 minutes for automatic reset after repeated failures
+- **"No Guitar Center data found":** Guitar Center changed their page structure (update scraper)
+- **Empty listings:** Check console logs - `__NEXT_DATA__` structure may have changed
 
-## 📝 Legal & Ethical
+## Legal & Ethical
 
-- ✅ Personal learning project
-- ✅ Respects robots.txt (checked 2026-02-07)
-- ✅ Aggressive caching to minimize server load
-- ✅ Links attribute listings to Guitar Center
-- ❌ Not for commercial use or data resale
+- Personal learning project
+- Respects robots.txt (checked 2026-02-07)
+- Caching to minimize server load
+- Links attribute listings to Guitar Center
+- Not for commercial use or data resale
 
-## 🚦 Performance
+## Deployment
 
-| Scenario | Load Time |
-|----------|-----------|
-| First Request (cold start) | 15-30 seconds |
-| Cached Request | <100ms |
-| Cache Miss (warm server) | 15-20 seconds |
+Compatible with Node.js hosting platforms:
 
-**Resource Usage:**
-- Memory: ~500MB (Node.js + Chromium)
-- Disk: ~300MB (Chromium binary)
-
-## 🌐 Deployment
-
-Requires Node.js hosting (not compatible with edge/serverless):
-
-- [Render](https://render.com/) (Recommended)
+- [Render](https://render.com/)
 - [Railway](https://railway.app/)
 - [DigitalOcean App Platform](https://www.digitalocean.com/products/app-platform)
 - [Fly.io](https://fly.io/)
+- [Vercel](https://vercel.com/)
+- [Netlify](https://netlify.com/)
 
 **Requirements:**
 - Node.js 18+
-- 1GB+ RAM
-- Ability to install system packages (for Chromium deps)
+- 512MB+ RAM
 
 ## 📄 License
 

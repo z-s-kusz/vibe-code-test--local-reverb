@@ -1,4 +1,5 @@
-import { chromium } from 'playwright-chromium';
+import axios from 'axios';
+import * as cheerio from 'cheerio';
 import type { GearListing } from './types';
 
 // Rate limiting and circuit breaker state
@@ -7,7 +8,7 @@ let consecutiveFailures = 0;
 const MIN_SCRAPE_INTERVAL = 10000; // 10 seconds
 const CIRCUIT_BREAKER_THRESHOLD = 3;
 const CIRCUIT_BREAKER_COOLDOWN = 5 * 60 * 1000; // 5 minutes
-const SCRAPE_TIMEOUT = 30000; // 30 seconds
+const REQUEST_TIMEOUT = 10000; // 10 seconds
 
 export async function scrapeGuitarCenter(): Promise<GearListing[]> {
   // Circuit breaker check
@@ -31,12 +32,6 @@ export async function scrapeGuitarCenter(): Promise<GearListing[]> {
     }
   }
 
-  console.log('[SCRAPER]', {
-    timestamp: new Date().toISOString(),
-    event: 'scrape_started',
-    cached: false
-  });
-
   // Retry logic with exponential backoff
   const maxRetries = 3;
   let lastError: Error | null = null;
@@ -46,13 +41,6 @@ export async function scrapeGuitarCenter(): Promise<GearListing[]> {
       const listings = await performScrape();
       lastScrapeTime = Date.now();
       consecutiveFailures = 0; // Reset on success
-
-      console.log('[SCRAPER]', {
-        timestamp: new Date().toISOString(),
-        event: 'scrape_completed',
-        listingsCount: listings.length,
-        attempt
-      });
 
       return listings;
     } catch (error) {
@@ -74,135 +62,85 @@ export async function scrapeGuitarCenter(): Promise<GearListing[]> {
 }
 
 async function performScrape(): Promise<GearListing[]> {
-  let browser;
+  // Fetch the page HTML
+  const response = await axios.get('https://www.guitarcenter.com/Used/', {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+      'Accept-Language': 'en-US,en;q=0.5',
+      'Accept-Encoding': 'gzip, deflate, br',
+      'Connection': 'keep-alive',
+    },
+    timeout: REQUEST_TIMEOUT,
+  });
 
-  try {
-    // Launch browser with stealth configuration
-    browser = await chromium.launch({
-      headless: true,
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-blink-features=AutomationControlled',
-        '--disable-dev-shm-usage'
-      ]
-    });
+  // Load HTML into cheerio
+  const $ = cheerio.load(response.data);
 
-    const context = await browser.newContext({
-      viewport: { width: 1920, height: 1080 },
-      userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-    });
+  // Find the __NEXT_DATA__ script tag which contains pre-rendered Algolia results
+  const nextDataScript = $('#__NEXT_DATA__').html();
 
-    const page = await context.newPage();
+  if (!nextDataScript) {
+    throw new Error('Could not find __NEXT_DATA__ in page');
+  }
 
-    // Set timeout for the entire scraping operation
-    page.setDefaultTimeout(SCRAPE_TIMEOUT);
+  // Parse the JSON data
+  const nextData = JSON.parse(nextDataScript);
 
-    // Navigate to Guitar Center used gear page
-    console.log('[SCRAPER] Navigating to Guitar Center...');
-    await page.goto('https://www.guitarcenter.com/Used/', {
-      waitUntil: 'networkidle',
-      timeout: SCRAPE_TIMEOUT
-    });
+  // Navigate to the product data
+  // The structure is: props.pageProps.serverState.initialResults.guitarcenter.results[0].hits
+  const guitarCenterData = nextData?.props?.pageProps?.serverState?.initialResults?.guitarcenter;
 
-    // Wait for product listings to appear (Algolia search results)
-    console.log('[SCRAPER] Waiting for listings to load...');
-    await page.waitForSelector('.productlist-item, [data-testid="product-card"], .product-card', {
-      timeout: SCRAPE_TIMEOUT
-    });
+  if (!guitarCenterData || !guitarCenterData.results) {
+    throw new Error('No Guitar Center data found in __NEXT_DATA__');
+  }
 
-    // Give the page extra time to fully render
-    await page.waitForTimeout(2000);
+  const results = guitarCenterData.results;
+  let allHits: any[] = [];
 
-    // Extract listings
-    console.log('[SCRAPER] Extracting listing data...');
-    const listings = await page.evaluate(() => {
-      const results: any[] = [];
-
-      // Try multiple selector patterns (Guitar Center may change their HTML)
-      const productSelectors = [
-        '.productlist-item',
-        '[data-testid="product-card"]',
-        '.product-card',
-        '.plp-product-gallery .product'
-      ];
-
-      let products: Element[] = [];
-      for (const selector of productSelectors) {
-        products = Array.from(document.querySelectorAll(selector));
-        if (products.length > 0) break;
-      }
-
-      console.log(`Found ${products.length} products`);
-
-      for (let i = 0; i < Math.min(products.length, 100); i++) {
-        const product = products[i];
-
-        try {
-          // Extract title
-          const titleEl = product.querySelector('.product-name, [data-testid="product-title"], h3, h2');
-          const title = titleEl?.textContent?.trim() || 'Unknown Product';
-
-          // Extract price
-          const priceEl = product.querySelector('[data-testid="product-price"], .price, .product-price');
-          const priceText = priceEl?.textContent?.trim() || '$0';
-          const priceMatch = priceText.match(/\$?([\d,]+\.?\d*)/);
-          const price = priceMatch ? parseFloat(priceMatch[1].replace(',', '')) : 0;
-
-          // Extract image URL
-          const imgEl = product.querySelector('img');
-          let imageUrl = imgEl?.src || imgEl?.getAttribute('data-src') || null;
-
-          // Clean up image URL (remove query params for cleaner URLs)
-          if (imageUrl && imageUrl.includes('?')) {
-            imageUrl = imageUrl.split('?')[0];
-          }
-
-          // Extract store location
-          const storeEl = product.querySelector('.store-name-text, [data-testid="store-name"], .store-location');
-          const storeLocation = storeEl?.textContent?.trim() || 'Online';
-
-          // Extract product URL
-          const linkEl = product.querySelector('a[href*="/Used/"]');
-          const url = linkEl?.getAttribute('href') || '';
-          const fullUrl = url.startsWith('http') ? url : `https://www.guitarcenter.com${url}`;
-
-          // Generate ID from URL or index
-          const id = url.split('/').pop()?.split('?')[0] || `product-${i}`;
-
-          results.push({
-            id,
-            title,
-            price,
-            priceFormatted: priceText,
-            imageUrl,
-            storeLocation,
-            url: fullUrl,
-            scrapedAt: new Date().toISOString()
-          });
-        } catch (err) {
-          console.error(`Error parsing product ${i}:`, err);
-          // Continue with next product
-        }
-      }
-
-      return results;
-    });
-
-    console.log(`[SCRAPER] Successfully extracted ${listings.length} listings`);
-
-    // Convert scraped dates back to Date objects
-    const typedListings: GearListing[] = listings.map(listing => ({
-      ...listing,
-      scrapedAt: new Date(listing.scrapedAt)
-    }));
-
-    return typedListings;
-
-  } finally {
-    // Always close the browser
-    if (browser) {
-      await browser.close();
+  // Extract hits from all results
+  for (const result of results) {
+    if (result.hits && Array.isArray(result.hits)) {
+      allHits = allHits.concat(result.hits);
     }
   }
+
+  if (allHits.length === 0) {
+    throw new Error('No product data found in results');
+  }
+
+  // Transform Algolia hits into our GearListing format
+  const listings: GearListing[] = allHits.slice(0, 100).map((hit) => {
+    const id = hit.productId || hit.objectID || hit.skuId || 'unknown';
+    const title = hit.displayName || hit.name || 'Unknown Product';
+    const price = hit.price || hit.listPrice || 0;
+    const priceFormatted = `$${price.toFixed(2)}`;
+
+    // Construct image URL from imageId
+    // Guitar Center image URLs follow the pattern: https://media.guitarcenter.com/is/image/MMGS7/[imageId]-00-264x264.jpg
+    let imageUrl: string | null = null;
+    if (hit.imageId) {
+      imageUrl = `https://media.guitarcenter.com/is/image/MMGS7/${hit.imageId}-00-264x264.jpg`;
+    }
+
+    const storeLocation = hit.storeName || (hit.stores && hit.stores[0]) || 'Online';
+
+    // Construct full URL from seoUrl
+    const url = hit.seoUrl
+      ? `https://www.guitarcenter.com${hit.seoUrl}`
+      : `https://www.guitarcenter.com/Used/`;
+
+    return {
+      id,
+      title,
+      price,
+      priceFormatted,
+      imageUrl,
+      storeLocation,
+      url,
+      scrapedAt: new Date(),
+    };
+  });
+
+  return listings;
 }
