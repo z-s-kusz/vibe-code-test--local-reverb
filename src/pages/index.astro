@@ -1,11 +1,124 @@
 ---
-import Welcome from '../components/Welcome.astro';
 import Layout from '../layouts/Layout.astro';
+import GearGrid from '../components/GearGrid.astro';
+import { scrapeGuitarCenter } from '../lib/scraper/guitarCenterScraper';
+import { cache } from '../lib/cache/cacheManager';
 
-// Welcome to Astro! Wondering what to do next? Check out the Astro documentation at https://docs.astro.build
-// Don't want to use any of this? Delete everything in this file, the `assets`, `components`, and `layouts` directories, and start fresh.
+let listings = [];
+let error = null;
+let cacheHit = false;
+
+// Check cache first
+const cachedListings = cache.get('guitar-center-listings');
+if (cachedListings) {
+  listings = cachedListings;
+  cacheHit = true;
+  console.log('[INDEX] Serving from cache');
+} else {
+  // Cache miss - scrape fresh data
+  try {
+    console.log('[INDEX] Cache miss, starting scrape...');
+    listings = await scrapeGuitarCenter();
+    cache.set('guitar-center-listings', listings);
+  } catch (err) {
+    console.error('[INDEX] Scraping failed:', err);
+    error = err.message;
+    // Try to get stale cache as fallback
+    const staleListings = cache.get('guitar-center-listings', true);
+    if (staleListings) {
+      listings = staleListings;
+      cacheHit = true;
+      console.log('[INDEX] Using stale cache as fallback');
+    }
+  }
+}
 ---
 
-<Layout>
-	<Welcome />
+<Layout title="Used Gear from Guitar Center">
+  <main>
+    <div class="header">
+      <h1>Guitar Center Used Gear</h1>
+      <p class="subtitle">Browse the latest used musical instruments and equipment</p>
+
+      {error && (
+        <div class="error-banner">
+          <strong>Error:</strong> {error}
+          {cacheHit && <span> - Showing cached data</span>}
+        </div>
+      )}
+
+      {cacheHit && !error && (
+        <p class="cache-notice">
+          📦 Showing cached data (refreshes every 5 minutes)
+        </p>
+      )}
+    </div>
+
+    <GearGrid listings={listings} />
+  </main>
 </Layout>
+
+<style>
+  main {
+    min-height: 100vh;
+    background: linear-gradient(to bottom, #f5f5f5, #ffffff);
+  }
+
+  .header {
+    text-align: center;
+    padding: 40px 20px 20px;
+    max-width: 800px;
+    margin: 0 auto;
+  }
+
+  h1 {
+    font-size: 42px;
+    font-weight: 700;
+    margin: 0 0 12px 0;
+    color: #333;
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .subtitle {
+    font-size: 18px;
+    color: #666;
+    margin: 0 0 24px 0;
+  }
+
+  .error-banner {
+    background: #ffebee;
+    border: 1px solid #ef5350;
+    border-radius: 8px;
+    padding: 12px 16px;
+    margin: 16px 0;
+    color: #c62828;
+    font-size: 14px;
+  }
+
+  .cache-notice {
+    background: #e3f2fd;
+    border: 1px solid #90caf9;
+    border-radius: 8px;
+    padding: 8px 16px;
+    margin: 16px 0;
+    color: #1565c0;
+    font-size: 13px;
+  }
+
+  @media (max-width: 768px) {
+    h1 {
+      font-size: 32px;
+    }
+
+    .subtitle {
+      font-size: 16px;
+    }
+
+    .header {
+      padding: 24px 16px 16px;
+    }
+  }
+</style>

@@ -1,0 +1,79 @@
+---
+import type { GearListing } from '../lib/scraper/types';
+import GearListing from './GearListing.astro';
+
+interface Props {
+  listings: GearListing[];
+}
+
+const { listings } = Astro.props;
+---
+
+<div class="gear-grid-container">
+  {listings.length > 0 ? (
+    <>
+      <p class="listing-count">Showing {listings.length} listings</p>
+      <div class="gear-grid">
+        {listings.map((listing) => (
+          <GearListing listing={listing} />
+        ))}
+      </div>
+    </>
+  ) : (
+    <div class="empty-state">
+      <p>No listings found</p>
+    </div>
+  )}
+</div>
+
+<style>
+  .gear-grid-container {
+    width: 100%;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+
+  .listing-count {
+    font-size: 14px;
+    color: #666;
+    margin: 0 0 16px 0;
+    font-weight: 500;
+  }
+
+  .gear-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: 24px;
+  }
+
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: #999;
+    font-size: 18px;
+  }
+
+  @media (max-width: 1200px) {
+    .gear-grid {
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+    }
+  }
+
+  @media (max-width: 768px) {
+    .gear-grid-container {
+      padding: 16px;
+    }
+
+    .gear-grid {
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 16px;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .gear-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
